@@ -1,0 +1,79 @@
+name: AUTODOC guides
+
+# Run by hand from the Actions tab. Steps, in order:
+#   discover  - saves a few pages so the scraper can be tuned (results on the autodoc-data branch)
+#   inventory - lists every Ford guide (autodoc-data branch: inventory.json)
+#   download  - downloads the PDFs and publishes them as the guides-data release, then the app rebuilds
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "What to do"
+        type: choice
+        options: [discover, inventory, download]
+        default: discover
+      max_pages:
+        description: "Stop after this many pages (safety limit)"
+        default: "6000"
+
+permissions:
+  contents: write
+
+concurrency: autodoc
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AUTODOC_EMAIL: ${{ secrets.AUTODOC_EMAIL }}
+      AUTODOC_PASSWORD: ${{ secrets.AUTODOC_PASSWORD }}
+      MAX_PAGES: ${{ inputs.max_pages }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright
+        run: |
+          pip install playwright==1.48.0
+          python -m playwright install --with-deps chromium
+
+      - name: Get previous results
+        run: |
+          mkdir -p work
+          if git ls-remote --exit-code origin autodoc-data >/dev/null 2>&1; then
+            git fetch --depth 1 origin autodoc-data
+            git --work-tree=work checkout FETCH_HEAD -- . && git reset -q
+          fi
+          # Already-downloaded PDFs, so a download run carries on where the last one stopped.
+          if [ "${{ inputs.mode }}" = download ] && gh release view guides-data >/dev/null 2>&1; then
+            gh release download guides-data -p guides.tar -D "$RUNNER_TEMP" && mkdir -p work/guides && tar -xf "$RUNNER_TEMP/guides.tar" -C work/guides
+          fi
+          ls -la work
+
+      - name: Run
+        run: python tools/autodoc/autodoc.py "${{ inputs.mode }}" work
+
+      - name: Save results to the autodoc-data branch
+        if: always()
+        run: |
+          cd work
+          # Keep the PDFs out of git - they go in the release.
+          rm -rf .git && git init -q -b autodoc-data
+          printf 'guides/\n' > .gitignore
+          git add -A
+          git -c user.name=autodoc-bot -c user.email=autodoc-bot@users.noreply.github.com commit -qm "AUTODOC ${{ inputs.mode }} run ${{ github.run_id }}" || exit 0
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" autodoc-data
+
+      - name: Publish the guides
+        if: ${{ inputs.mode == 'download' }}
+        run: |
+          test -f work/guides/index.json
+          tar -cf guides.tar -C work/guides .
+          echo "Bundle size: $(du -h guides.tar | cut -f1)"
+          gh release view guides-data >/dev/null 2>&1 || gh release create guides-data --title "Repair guides (data for the app build)" --notes "Used by the Android build. Not an app download." --prerelease
+          gh release upload guides-data guides.tar --clobber

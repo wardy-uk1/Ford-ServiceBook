@@ -1,0 +1,37 @@
+{
+  "_about": "Ford (Europe) VIN decoding rules for Ford ServiceBook. European Fords use: 1-3 manufacturer, 4 body/variant, 5-6 always XX, 7 product source, 8 assembly plant, 9 model range, 10 body/variant, 11 year built, 12 month built, 13-17 serial. The engine is NOT in the VIN. 'models' rules match against characters 4-10 (regex); when a rule lists more than one model the app asks which one you've got. Add a line to support another car.",
+  "makes": {
+    "WF0": "Ford Germany",
+    "WF1": "Ford Germany",
+    "WF3": "Ford Germany",
+    "SFA": "Ford UK",
+    "VS6": "Ford Spain",
+    "NM0": "Ford Otosan (Turkey)",
+    "X9F": "Ford Russia",
+    "Z6F": "Ford Russia",
+    "MAJ": "Ford India",
+    "PR8": "Ford Thailand",
+    "6FP": "Ford Australia",
+    "1FA": "Ford USA",
+    "1FM": "Ford USA",
+    "1FT": "Ford USA",
+    "3FA": "Ford Mexico"
+  },
+  "plants": {
+    "A": "Cologne",
+    "B": "Genk",
+    "C": "Saarlouis",
+    "J": "Valencia",
+    "K": "Dagenham",
+    "L": "Southampton",
+    "T": "Kocaeli",
+    "5": "Craiova"
+  },
+  "models": [
+    { "re": "^.XXGBW", "models": ["s-max:s-max-wa6", "galaxy"], "note": "S-Max Mk1 / Galaxy Mk3, Genk 2006-2015" },
+    { "re": "^.XXGBB", "models": ["mondeo"], "note": "Mondeo Mk4, Genk 2007-2014" },
+    { "re": "^.XXGAJ", "models": ["fiesta"], "note": "Fiesta Mk6 / Mk7, Cologne" },
+    { "re": "^.XXGCD", "models": ["focus", "c-max", "kuga"], "note": "Focus Mk2 / C-Max Mk1 / Kuga Mk1, Saarlouis" },
+    { "re": "^.XXTT", "models": ["transit", "transit-custom"], "note": "Transit family, Turkey" }
+  ]
+}

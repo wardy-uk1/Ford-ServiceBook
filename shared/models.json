@@ -1,0 +1,36 @@
+{
+  "_about": "Ford models offered in the app. 'id' matches the model part of AUTODOC Club addresses (club.autodoc.co.uk/manuals/ford/<id>/<generation>). Generations listed here are used until the guides index (made by the AUTODOC workflow) provides the full list.",
+  "models": [
+    { "id": "b-max", "name": "B-Max" },
+    { "id": "c-max", "name": "C-Max" },
+    { "id": "grand-c-max", "name": "Grand C-Max" },
+    { "id": "ecosport", "name": "EcoSport" },
+    { "id": "edge", "name": "Edge" },
+    { "id": "explorer", "name": "Explorer" },
+    { "id": "fiesta", "name": "Fiesta" },
+    { "id": "focus", "name": "Focus" },
+    { "id": "fusion", "name": "Fusion" },
+    { "id": "galaxy", "name": "Galaxy" },
+    { "id": "ka", "name": "Ka" },
+    { "id": "ka-plus", "name": "Ka+" },
+    { "id": "kuga", "name": "Kuga" },
+    { "id": "mondeo", "name": "Mondeo" },
+    { "id": "mustang", "name": "Mustang" },
+    { "id": "mustang-mach-e", "name": "Mustang Mach-E" },
+    { "id": "puma", "name": "Puma" },
+    { "id": "ranger", "name": "Ranger" },
+    {
+      "id": "s-max", "name": "S-Max",
+      "generations": [
+        { "id": "s-max-wa6", "name": "S-Max Mk1 (WA6)", "years": "2006-2014" },
+        { "id": "s-max-2015", "name": "S-Max Mk2 (CJ)", "years": "2015-" }
+      ]
+    },
+    { "id": "tourneo-connect", "name": "Tourneo Connect" },
+    { "id": "tourneo-custom", "name": "Tourneo Custom" },
+    { "id": "transit", "name": "Transit" },
+    { "id": "transit-connect", "name": "Transit Connect" },
+    { "id": "transit-courier", "name": "Transit Courier" },
+    { "id": "transit-custom", "name": "Transit Custom" }
+  ]
+}
