@@ -1,2 +1,3 @@
 guides-data/*
 !guides-data/.gitkeep
+__pycache__/
