@@ -1,3 +1,5 @@
 guides-data/*
 !guides-data/.gitkeep
 __pycache__/
+tools/autodoc/.venv/
+tools/autodoc/work/

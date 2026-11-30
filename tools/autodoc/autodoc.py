@@ -5,8 +5,11 @@ Collects the Ford repair guides from AUTODOC Club for Ford ServiceBook (used wit
     python autodoc.py discover   OUT_DIR   # saves a few pages (HTML, screenshot, links) to work out the site's layout
     python autodoc.py inventory  OUT_DIR   # lists every Ford guide: model, generation, category, PDF link, video link
     python autodoc.py download   OUT_DIR   # downloads the PDFs from OUT_DIR/inventory.json and writes index.json
+    python autodoc.py all        OUT_DIR   # inventory, then download, then packs OUT_DIR/guides.tar for the app build
 
-Login details come from the AUTODOC_EMAIL and AUTODOC_PASSWORD environment variables (GitHub secrets).
+On a PC (see run-on-windows.bat) set HEADED=1: a visible browser opens, you log in and get past any
+"checking you're not a robot" page yourself, and the script carries on. The browser profile is kept,
+so you normally only do that once. On GitHub, login details come from AUTODOC_EMAIL / AUTODOC_PASSWORD.
 It is deliberately slow and polite: one page at a time, with a pause between pages, and it skips
 anything it already has, so a run that's stopped part-way can carry on later.
 """
@@ -26,6 +29,8 @@ BASE = "https://club.autodoc.co.uk"
 START = f"{BASE}/manuals/ford"
 PAUSE = (2.0, 4.0)          # seconds between pages
 MAX_PAGES = int(os.environ.get("MAX_PAGES", "6000"))
+HEADED = os.environ.get("HEADED") == "1"
+CHANNEL = os.environ.get("BROWSER_CHANNEL", "")      # "msedge" or "chrome" to use the installed browser
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
 # Guide pages end in a number: /manuals/how-to-change-...-19182
@@ -48,13 +53,40 @@ def log(*a):
 class Site:
     def __init__(self, pw, out: Path):
         self.out = out
-        self.browser = pw.chromium.launch(headless=True)
-        self.ctx = self.browser.new_context(user_agent=UA, locale="en-GB", accept_downloads=True)
-        self.page = self.ctx.new_page()
         self.count = 0
+        self.logged_in = False
+        if HEADED:
+            # A normal, visible browser window with its own saved profile (cookies survive between runs).
+            self.ctx = pw.chromium.launch_persistent_context(
+                str(out / "browser-profile"), headless=False, channel=CHANNEL or None,
+                locale="en-GB", accept_downloads=True, viewport=None,
+            )
+        else:
+            browser = pw.chromium.launch(headless=True)
+            self.ctx = browser.new_context(user_agent=UA, locale="en-GB", accept_downloads=True)
+        self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
 
     def close(self):
-        self.browser.close()
+        self.ctx.close()
+
+    def blocked(self) -> bool:
+        try:
+            return "just a moment" in self.page.title().lower() or self.page.locator("#challenge-form, #cf-challenge-running").count() > 0
+        except Exception:
+            return False
+
+    def wait_for_person(self):
+        """Security check on screen: wait for the person at the PC to deal with it."""
+        if not HEADED:
+            raise RuntimeError("The site is showing a security check. Run this on your PC with HEADED=1.")
+        log("\n*** The website is checking you're not a robot. Please complete it in the browser window. ***")
+        for _ in range(600):
+            time.sleep(1)
+            if not self.blocked():
+                log("Thanks - carrying on.\n")
+                time.sleep(2)
+                return
+        raise RuntimeError("The security check wasn't completed within 10 minutes.")
 
     def get(self, url: str) -> str:
         """Loads a page (with a pause first) and returns its HTML after scripts have run."""
@@ -67,6 +99,9 @@ class Site:
             self.page.wait_for_load_state("networkidle", timeout=15_000)
         except PWTimeout:
             pass
+        if self.blocked():
+            self.wait_for_person()
+            resp = None
         self.dismiss_cookies()
         if resp is not None and resp.status >= 400:
             log(f"  {resp.status} {url}")
@@ -93,6 +128,15 @@ class Site:
         )
 
     def login(self) -> bool:
+        if self.logged_in:
+            return True
+        if HEADED:
+            # On a PC the person logs in themselves - simpler and more reliable than filling the form.
+            self.get(BASE)
+            log("\n*** In the browser window, log in to AUTODOC Club (if you aren't already). ***")
+            input("    When you're logged in, come back here and press Enter... ")
+            self.logged_in = True
+            return True
         email, password = os.environ.get("AUTODOC_EMAIL"), os.environ.get("AUTODOC_PASSWORD")
         if not email or not password:
             log("No AUTODOC_EMAIL / AUTODOC_PASSWORD set - carrying on without logging in.")
@@ -178,10 +222,7 @@ def save_page(site: Site, out: Path, name: str, url: str):
 
 def inventory(site: Site, out: Path):
     site.login()
-    seen_lists: set[str] = set()
-    queue = [START]
-    guides: dict[str, dict] = {}
-    models: dict[str, dict] = {}
+    seen_lists, queue, guides, models = load_inventory(out)
 
     # 1. Walk the Ford listing pages, collecting guide links.
     while queue:
@@ -220,7 +261,9 @@ def inventory(site: Site, out: Path):
                         entry["generations"].setdefault(mm.group(2), {"id": mm.group(2), "name": link["text"], "years": ""})
                     elif not entry["name"]:
                         entry["name"] = link["text"]
-        save_inventory(out, guides, models)
+        if len(seen_lists) % 10 == 0:
+            save_inventory(out, guides, models, seen_lists, queue)
+    save_inventory(out, guides, models, seen_lists, queue)
 
     # 2. Visit each guide: title, category, PDF and video links.
     for i, (p, g) in enumerate(sorted(guides.items())):
@@ -232,13 +275,13 @@ def inventory(site: Site, out: Path):
             g.update(read_guide(site))
             g["checked"] = True
         except SystemExit:
-            save_inventory(out, guides, models)
+            save_inventory(out, guides, models, seen_lists, queue)
             raise
         except Exception as e:
             log(f"  failed: {e}")
         if i % 25 == 0:
-            save_inventory(out, guides, models)
-    save_inventory(out, guides, models)
+            save_inventory(out, guides, models, seen_lists, queue)
+    save_inventory(out, guides, models, seen_lists, queue)
     ford = [g for g in guides.values() if "ford" in (g["url"] + g["title"]).lower()]
     log(f"\nDone: {len(guides)} guides found, {len(ford)} mention Ford, {sum(1 for g in ford if g.get('pdf'))} with a PDF link.")
 
@@ -258,12 +301,28 @@ def read_guide(site: Site) -> dict:
     return {"title": title, "category": crumbs[-2] if len(crumbs) >= 2 else "", "pdf": pdf, "video": video}
 
 
-def save_inventory(out: Path, guides: dict, models: dict):
+def save_inventory(out: Path, guides: dict, models: dict, seen: set, queue: list):
     data = {
         "models": [{**m, "generations": list(m["generations"].values())} for m in models.values()],
         "guides": list(guides.values()),
     }
     (out / "inventory.json").write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    # Where the walk got to, so a stopped run carries on instead of starting again.
+    (out / "inventory-state.json").write_text(json.dumps({"seen": sorted(seen), "queue": queue}), encoding="utf-8")
+
+
+def load_inventory(out: Path):
+    guides, models, seen, queue = {}, {}, set(), [START]
+    inv, state = out / "inventory.json", out / "inventory-state.json"
+    if inv.exists():
+        data = json.loads(inv.read_text(encoding="utf-8"))
+        guides = {path_of(g["url"]).rstrip("/"): g for g in data.get("guides", [])}
+        models = {m["id"]: {**m, "generations": {g["id"]: g for g in m.get("generations", [])}} for m in data.get("models", [])}
+    if state.exists():
+        st = json.loads(state.read_text(encoding="utf-8"))
+        seen, queue = set(st.get("seen", [])), st.get("queue") or []
+        log(f"Carrying on: {len(seen)} listing pages done, {len(queue)} to go, {len(guides)} guides found so far.")
+    return seen, queue, guides, models
 
 
 # ------------------------------------------------------------------ download
@@ -333,8 +392,24 @@ def clean_title(t: str) -> str:
 
 # ------------------------------------------------------------------
 
+def pack(out: Path):
+    """Makes guides.tar (index.json + pdf/) - the file the app build uses."""
+    import tarfile
+    with tarfile.open(out / "guides.tar", "w") as tar:
+        for f in sorted((out / "guides").rglob("*")):
+            if f.is_file():
+                tar.add(f, arcname=f.relative_to(out / "guides").as_posix())
+    log(f"Made {out / 'guides.tar'} ({(out / 'guides.tar').stat().st_size / 1e6:.0f} MB).")
+
+
+def everything(site: Site, out: Path):
+    inventory(site, out)
+    download(site, out)
+    pack(out)
+
+
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("discover", "inventory", "download"):
+    if len(sys.argv) != 3 or sys.argv[1] not in ("discover", "inventory", "download", "all"):
         print(__doc__)
         sys.exit(2)
     mode, out = sys.argv[1], Path(sys.argv[2])
@@ -342,7 +417,7 @@ def main():
     with sync_playwright() as pw:
         site = Site(pw, out)
         try:
-            {"discover": discover, "inventory": inventory, "download": download}[mode](site, out)
+            {"discover": discover, "inventory": inventory, "download": download, "all": everything}[mode](site, out)
         finally:
             site.close()
 
