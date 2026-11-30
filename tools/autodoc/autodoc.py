@@ -57,10 +57,24 @@ class Site:
         self.logged_in = False
         if HEADED:
             # A normal, visible browser window with its own saved profile (cookies survive between runs).
-            self.ctx = pw.chromium.launch_persistent_context(
-                str(out / "browser-profile"), headless=False, channel=CHANNEL or None,
-                locale="en-GB", accept_downloads=True, viewport=None,
-            )
+            # The profile folder must be a full path, or Edge/Chrome close straight away on Windows.
+            profile = str((out / "browser-profile").resolve())
+            try:
+                self.ctx = pw.chromium.launch_persistent_context(
+                    profile, headless=False, channel=CHANNEL or None,
+                    locale="en-GB", accept_downloads=True, viewport=None,
+                )
+            except Exception as e:
+                if not CHANNEL:
+                    raise
+                log(f"Couldn't start {CHANNEL} ({str(e).splitlines()[0]}).")
+                log("Using Playwright's own Chromium instead (downloading it the first time)...")
+                import subprocess
+                subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], check=True)
+                self.ctx = pw.chromium.launch_persistent_context(
+                    str((out / "browser-profile-chromium").resolve()), headless=False,
+                    locale="en-GB", accept_downloads=True, viewport=None,
+                )
         else:
             browser = pw.chromium.launch(headless=True)
             self.ctx = browser.new_context(user_agent=UA, locale="en-GB", accept_downloads=True)
@@ -412,7 +426,7 @@ def main():
     if len(sys.argv) != 3 or sys.argv[1] not in ("discover", "inventory", "download", "all"):
         print(__doc__)
         sys.exit(2)
-    mode, out = sys.argv[1], Path(sys.argv[2])
+    mode, out = sys.argv[1], Path(sys.argv[2]).resolve()
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
         site = Site(pw, out)
